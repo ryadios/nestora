@@ -12,3 +12,272 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum Role {
+  tenant
+  admin
+  owner
+}
+
+enum RoomType {
+  single
+  double
+  shared
+  apartment
+  studio
+}
+
+enum Furnishing {
+  furnished
+  semi_furnished
+  unfurnished
+}
+
+enum ApplicationStatus {
+  pending
+  under_review
+  approved
+  rejected
+  withdrawn
+}
+
+enum AgreementStatus {
+  active
+  expired
+  terminated
+}
+
+enum PaymentType {
+  rent
+  deposit
+}
+
+enum PaymentStatus {
+  pending
+  processing
+  completed
+  failed
+}
+
+enum MaintenanceStatus {
+  reported
+  in_progress
+  completed
+}
+
+enum MaintenancePriority {
+  low
+  medium
+  high
+  urgent
+}
+
+model User {
+  id                  String               @id
+  name                String
+  email               String
+  emailVerified       Boolean              @default(false)
+  image               String?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  role                Role                 @default(tenant)
+  banned              Boolean?
+  banReason           String?
+  banExpires          DateTime?
+  sessions            Session[]
+  accounts            Account[]
+  ownedRooms          Room[]               @relation("OwnedRooms")
+  tenantApplications  Application[]        @relation("TenantApplications")
+  tenantAgreements    RentalAgreement[]    @relation("TenantAgreements")
+  ownerAgreements     RentalAgreement[]    @relation("OwnerAgreements")
+  maintenanceReports  MaintenanceRequest[] @relation("MaintenanceReporter")
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model Room {
+  id            String    @id @default(cuid())
+  name          String
+  description   String?
+
+  // Simple location (just a string like "Bhopal, MP")
+  location      String
+
+  // Pricing
+  rentPerMonth  Decimal   @db.Decimal(10, 2)
+  deposit       Decimal?  @db.Decimal(10, 2)
+  currency      String    @default("INR")
+
+  // Basic details
+  roomType      RoomType  @default(single)
+
+  // Images
+  images        RoomImage[]
+  thumbnailUrl  String?
+
+  // Availability
+  isAvailable   Boolean   @default(true)
+
+  // Relations
+  ownerId       String
+  owner         User              @relation("OwnedRooms", fields: [ownerId], references: [id], onDelete: Cascade)
+  applications  Application[]
+  agreement     RentalAgreement?
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([ownerId])
+  @@index([isAvailable])
+  @@map("room")
+}
+
+model RoomImage {
+  id        String   @id @default(cuid())
+  url       String
+  alt       String?
+  order     Int      @default(0)
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([roomId])
+  @@map("room_image")
+}
+
+model Application {
+  id              String            @id @default(cuid())
+  roomId          String
+  room            Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  tenantId        String
+  tenant          User              @relation("TenantApplications", fields: [tenantId], references: [id], onDelete: Cascade)
+  status          ApplicationStatus @default(pending)
+  message         String?
+  preferredMoveIn DateTime?
+  ownerNotes      String?
+  reviewedAt      DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([roomId])
+  @@index([tenantId])
+  @@index([status])
+  @@map("application")
+}
+
+model RentalAgreement {
+  id              String               @id @default(cuid())
+  roomId          String               @unique
+  room            Room                 @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  tenantId        String
+  tenant          User                 @relation("TenantAgreements", fields: [tenantId], references: [id], onDelete: Cascade)
+  ownerId         String
+  owner           User                 @relation("OwnerAgreements", fields: [ownerId], references: [id], onDelete: Cascade)
+  applicationId   String               @unique
+  status          AgreementStatus      @default(active)
+  startDate       DateTime
+  endDate         DateTime
+  monthlyRent     Decimal              @db.Decimal(10, 2)
+  securityDeposit Decimal              @db.Decimal(10, 2)
+  currency        String               @default("INR")
+  payments        Payment[]
+  maintenance     MaintenanceRequest[]
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@index([tenantId])
+  @@index([ownerId])
+  @@map("rental_agreement")
+}
+
+model Payment {
+  id              String          @id @default(cuid())
+  agreementId     String
+  agreement       RentalAgreement @relation(fields: [agreementId], references: [id], onDelete: Cascade)
+  type            PaymentType     @default(rent)
+  status          PaymentStatus   @default(pending)
+  amount          Decimal         @db.Decimal(10, 2)
+  currency        String          @default("INR")
+  dueDate         DateTime
+  paidAt          DateTime?
+  polarCheckoutId String?         @unique
+  polarPaymentId  String?         @unique
+  description     String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([agreementId])
+  @@index([status])
+  @@map("payment")
+}
+
+model MaintenanceRequest {
+  id              String              @id @default(cuid())
+  agreementId     String
+  agreement       RentalAgreement     @relation(fields: [agreementId], references: [id], onDelete: Cascade)
+  reportedBy      String
+  reporter        User                @relation("MaintenanceReporter", fields: [reportedBy], references: [id], onDelete: Cascade)
+  title           String
+  description     String
+  category        String
+  priority        MaintenancePriority @default(medium)
+  status          MaintenanceStatus   @default(reported)
+  images          String[]
+  resolvedAt      DateTime?
+  resolutionNotes String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([agreementId])
+  @@index([status])
+  @@map("maintenance_request")
+}

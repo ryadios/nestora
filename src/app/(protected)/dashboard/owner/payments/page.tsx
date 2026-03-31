@@ -1,259 +1,85 @@
-import { format } from "date-fns";
-import { CreditCard } from "lucide-react";
-import { requireOwner } from "@/lib/auth-utils";
-import prisma from "@/lib/db";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+"use client";
 
-export default async function OwnerPaymentsPage() {
-	const session = await requireOwner();
+import { AlertTriangle, DollarSign, TrendingUp } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { OwnerPaymentsDashboard } from "@/features/owner/components/payments-dashboard";
+import { useToast } from "@/hooks/use-toast";
 
-	const paymentsRaw = await prisma.payment.findMany({
-		where: {
-			agreement: {
-				ownerId: session.user.id,
-			},
-		},
-		include: {
-			agreement: {
-				include: {
-					room: {
-						select: {
-							id: true,
-							name: true,
-							location: true,
-						},
-					},
-					tenant: {
-						select: {
-							id: true,
-							name: true,
-							email: true,
-						},
-					},
-				},
-			},
-		},
-		orderBy: { dueDate: "desc" },
-	});
+interface Payment {
+    id: string;
+    type: string;
+    status: string;
+    amount: number;
+    currency: string;
+    dueDate: string;
+    paidAt?: string;
+    description?: string;
+    agreement: {
+        room: {
+            name: string;
+            location: string;
+        };
+        tenant: {
+            name: string;
+            email: string;
+        };
+    };
+}
 
-	// Convert Decimal to number for client component
-	const payments = paymentsRaw.map((payment) => ({
-		...payment,
-		amount: payment.amount.toNumber(),
-	}));
+export default function OwnerPaymentsPage() {
+    const [payments, setPayments] = useState<Payment[]>([]);
+    const [loading, setLoading] = useState(true);
+    const { toast } = useToast();
 
-	const pendingPayments = payments.filter((p) => p.status === "pending");
-	const completedPayments = payments.filter((p) => p.status === "completed");
+    const loadPayments = useCallback(async () => {
+        try {
+            const response = await fetch("/api/owner/payments");
+            if (!response.ok) {
+                throw new Error("Failed to load payments");
+            }
+            const data = await response.json();
+            setPayments(data.payments || []);
+        } catch (error) {
+            console.error("Error loading payments:", error);
+            toast({
+                title: "Error",
+                description: "Failed to load payments. Please try again.",
+                variant: "error",
+            });
+        } finally {
+            setLoading(false);
+        }
+    }, [toast]);
 
-	const getStatusVariant = (status: string) => {
-		switch (status) {
-			case "completed":
-				return "default";
-			case "failed":
-				return "destructive";
-			case "processing":
-				return "secondary";
-			default:
-				return "outline";
-		}
-	};
+    useEffect(() => {
+        loadPayments();
+    }, [loadPayments]);
 
-	const formatType = (type: string) => {
-		return type.replace("_", " ").replace(/\b\w/g, (l) => l.toUpperCase());
-	};
+    if (loading) {
+        return (
+            <div className="container mx-auto py-8">
+                <div className="flex items-center justify-center h-64">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+                </div>
+            </div>
+        );
+    }
 
-	const formatStatus = (status: string) => {
-		return status.replace("_", " ").replace(/\b\w/g, (l) => l.toUpperCase());
-	};
+    return (
+        <div className="container mx-auto py-8 space-y-6">
+            <div className="flex items-center justify-between">
+                <div>
+                    <h1 className="text-3xl font-bold tracking-tight">
+                        Payment Management
+                    </h1>
+                    <p className="text-muted-foreground">
+                        Manage all payments, track revenue, and monitor
+                        collection status
+                    </p>
+                </div>
+            </div>
 
-	return (
-		<div className="space-y-6">
-			<div>
-				<h1 className="text-3xl font-bold tracking-tight">Payments</h1>
-				<p className="text-muted-foreground">
-					Track rent payments from your tenants
-				</p>
-			</div>
-
-			<Tabs defaultValue="all" className="space-y-4">
-				<TabsList>
-					<TabsTrigger value="all">
-						All Payments ({payments.length})
-					</TabsTrigger>
-					<TabsTrigger value="pending">
-						Pending ({pendingPayments.length})
-					</TabsTrigger>
-					<TabsTrigger value="completed">
-						Completed ({completedPayments.length})
-					</TabsTrigger>
-				</TabsList>
-
-				<TabsContent value="all">
-					{payments.length === 0 ? (
-						<Card>
-							<CardContent className="flex flex-col items-center justify-center py-12">
-								<CreditCard className="h-12 w-12 text-muted-foreground mb-4" />
-								<h3 className="text-lg font-semibold mb-2">No payments yet</h3>
-								<p className="text-muted-foreground text-center max-w-sm">
-									Payments from your tenants will appear here
-								</p>
-							</CardContent>
-						</Card>
-					) : (
-						<Card>
-							<CardHeader>
-								<CardTitle>All Payments</CardTitle>
-							</CardHeader>
-							<CardContent>
-								<Table>
-									<TableHeader>
-										<TableRow>
-											<TableHead>Tenant</TableHead>
-											<TableHead>Property</TableHead>
-											<TableHead>Type</TableHead>
-											<TableHead>Amount</TableHead>
-											<TableHead>Due Date</TableHead>
-											<TableHead>Status</TableHead>
-										</TableRow>
-									</TableHeader>
-									<TableBody>
-										{payments.map((payment) => (
-											<TableRow key={payment.id}>
-												<TableCell>
-													<div>
-														<p className="font-medium">
-															{payment.agreement.tenant.name}
-														</p>
-														<p className="text-sm text-muted-foreground">
-															{payment.agreement.tenant.email}
-														</p>
-													</div>
-												</TableCell>
-												<TableCell>
-													<p className="font-medium">
-														{payment.agreement.room.name}
-													</p>
-												</TableCell>
-												<TableCell>{formatType(payment.type)}</TableCell>
-												<TableCell className="font-medium">
-													₹{payment.amount.toLocaleString()}
-												</TableCell>
-												<TableCell>
-													<div>
-														<p>{format(new Date(payment.dueDate), "PP")}</p>
-														{payment.paidAt && (
-															<p className="text-xs text-muted-foreground">
-																Paid: {format(new Date(payment.paidAt), "PP")}
-															</p>
-														)}
-													</div>
-												</TableCell>
-												<TableCell>
-													<Badge variant={getStatusVariant(payment.status)}>
-														{formatStatus(payment.status)}
-													</Badge>
-												</TableCell>
-											</TableRow>
-										))}
-									</TableBody>
-								</Table>
-							</CardContent>
-						</Card>
-					)}
-				</TabsContent>
-
-				<TabsContent value="pending">
-					<Card>
-						<CardHeader>
-							<CardTitle>Pending Payments</CardTitle>
-						</CardHeader>
-						<CardContent>
-							{pendingPayments.length === 0 ? (
-								<p className="text-sm text-muted-foreground text-center py-8">
-									No pending payments
-								</p>
-							) : (
-								<Table>
-									<TableHeader>
-										<TableRow>
-											<TableHead>Tenant</TableHead>
-											<TableHead>Property</TableHead>
-											<TableHead>Amount</TableHead>
-											<TableHead>Due Date</TableHead>
-										</TableRow>
-									</TableHeader>
-									<TableBody>
-										{pendingPayments.map((payment) => (
-											<TableRow key={payment.id}>
-												<TableCell>{payment.agreement.tenant.name}</TableCell>
-												<TableCell>{payment.agreement.room.name}</TableCell>
-												<TableCell className="font-medium">
-													₹{payment.amount.toLocaleString()}
-												</TableCell>
-												<TableCell>
-													{format(new Date(payment.dueDate), "PP")}
-												</TableCell>
-											</TableRow>
-										))}
-									</TableBody>
-								</Table>
-							)}
-						</CardContent>
-					</Card>
-				</TabsContent>
-
-				<TabsContent value="completed">
-					<Card>
-						<CardHeader>
-							<CardTitle>Completed Payments</CardTitle>
-						</CardHeader>
-						<CardContent>
-							{completedPayments.length === 0 ? (
-								<p className="text-sm text-muted-foreground text-center py-8">
-									No completed payments
-								</p>
-							) : (
-								<Table>
-									<TableHeader>
-										<TableRow>
-											<TableHead>Tenant</TableHead>
-											<TableHead>Property</TableHead>
-											<TableHead>Amount</TableHead>
-											<TableHead>Paid On</TableHead>
-										</TableRow>
-									</TableHeader>
-									<TableBody>
-										{completedPayments.map((payment) => (
-											<TableRow key={payment.id}>
-												<TableCell>{payment.agreement.tenant.name}</TableCell>
-												<TableCell>{payment.agreement.room.name}</TableCell>
-												<TableCell className="font-medium">
-													₹{payment.amount.toLocaleString()}
-												</TableCell>
-												<TableCell>
-													{payment.paidAt
-														? format(new Date(payment.paidAt), "PP")
-														: "-"}
-												</TableCell>
-											</TableRow>
-										))}
-									</TableBody>
-								</Table>
-							)}
-						</CardContent>
-					</Card>
-				</TabsContent>
-			</Tabs>
-		</div>
-	);
+            <OwnerPaymentsDashboard payments={payments} />
+        </div>
+    );
 }

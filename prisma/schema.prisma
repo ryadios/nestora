@@ -47,9 +47,15 @@ enum AgreementStatus {
   terminated
 }
 
+
+
 enum PaymentType {
   rent
   deposit
+  late_fee
+  utility
+  maintenance
+  other
 }
 
 enum PaymentStatus {
@@ -57,6 +63,15 @@ enum PaymentStatus {
   processing
   completed
   failed
+  cancelled
+  refunded
+}
+
+enum PaymentMethod {
+  polar_checkout
+  bank_transfer
+  cash
+  other
 }
 
 enum MaintenanceStatus {
@@ -205,8 +220,10 @@ model Application {
   preferredMoveIn DateTime?
   ownerNotes      String?
   reviewedAt      DateTime?
+  brokerReferralCode String?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
+  agreement       RentalAgreement?
 
   @@index([roomId])
   @@index([tenantId])
@@ -223,12 +240,14 @@ model RentalAgreement {
   ownerId         String
   owner           User                 @relation("OwnerAgreements", fields: [ownerId], references: [id], onDelete: Cascade)
   applicationId   String               @unique
+  application     Application          @relation(fields: [applicationId], references: [id])
   status          AgreementStatus      @default(active)
   startDate       DateTime
   endDate         DateTime
   monthlyRent     Decimal              @db.Decimal(10, 2)
   securityDeposit Decimal              @db.Decimal(10, 2)
   currency        String               @default("INR")
+
   payments        Payment[]
   maintenance     MaintenanceRequest[]
   createdAt       DateTime             @default(now())
@@ -239,26 +258,7 @@ model RentalAgreement {
   @@map("rental_agreement")
 }
 
-model Payment {
-  id              String          @id @default(cuid())
-  agreementId     String
-  agreement       RentalAgreement @relation(fields: [agreementId], references: [id], onDelete: Cascade)
-  type            PaymentType     @default(rent)
-  status          PaymentStatus   @default(pending)
-  amount          Decimal         @db.Decimal(10, 2)
-  currency        String          @default("INR")
-  dueDate         DateTime
-  paidAt          DateTime?
-  polarCheckoutId String?         @unique
-  polarPaymentId  String?         @unique
-  description     String?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
 
-  @@index([agreementId])
-  @@index([status])
-  @@map("payment")
-}
 
 model MaintenanceRequest {
   id              String              @id @default(cuid())
@@ -280,4 +280,29 @@ model MaintenanceRequest {
   @@index([agreementId])
   @@index([status])
   @@map("maintenance_request")
+}
+
+model Payment {
+  id              String          @id @default(cuid())
+  agreementId     String
+  agreement       RentalAgreement @relation(fields: [agreementId], references: [id], onDelete: Cascade)
+  type            PaymentType     @default(rent)
+  status          PaymentStatus   @default(pending)
+  method          PaymentMethod   @default(polar_checkout)
+  amount          Decimal         @db.Decimal(10, 2)
+  currency        String          @default("INR")
+  dueDate         DateTime
+  paidAt          DateTime?
+  polarCheckoutId String?         @unique
+  polarPaymentId  String?         @unique
+  description     String?
+  notes           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([agreementId])
+  @@index([status])
+  @@index([type])
+  @@index([dueDate])
+  @@map("payment")
 }

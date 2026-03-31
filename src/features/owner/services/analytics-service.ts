@@ -18,6 +18,7 @@ export type PaymentStatusData = {
     status: string;
     count: number;
     amount: number;
+    color: string;
 };
 
 export async function getRevenueAnalytics(
@@ -31,25 +32,12 @@ export async function getRevenueAnalytics(
         const start = startOfMonth(date);
         const end = endOfMonth(date);
 
-        const payments = await prisma.payment.aggregate({
-            where: {
-                agreement: { ownerId },
-                status: "completed",
-                paidAt: {
-                    gte: start,
-                    lte: end,
-                },
-            },
-            _sum: {
-                amount: true,
-            },
-            _count: true,
-        });
-
+        // TODO: Implement payment analytics when payments are integrated
+        // For now, return mock data
         data.push({
             month: format(date, "MMM yyyy"),
-            revenue: payments._sum.amount?.toNumber() || 0,
-            payments: payments._count,
+            revenue: 0,
+            payments: 0,
         });
     }
 
@@ -98,56 +86,72 @@ export async function getOccupancyAnalytics(
     return data;
 }
 
-export async function getPaymentStatusBreakdown(
-    ownerId: string
-): Promise<PaymentStatusData[]> {
-    const statuses = await prisma.payment.groupBy({
-        by: ["status"],
-        where: {
-            agreement: { ownerId },
-        },
-        _count: true,
-        _sum: {
-            amount: true,
-        },
-    });
-
-    return statuses.map((item) => ({
-        status: item.status,
-        count: item._count,
-        amount: item._sum.amount?.toNumber() || 0,
-    }));
-}
-
 export async function getPropertyPerformance(ownerId: string) {
     const properties = await prisma.room.findMany({
         where: { ownerId },
         include: {
-            agreement: {
-                include: {
-                    payments: {
-                        where: { status: "completed" },
-                    },
-                },
-            },
+            agreement: true,
         },
     });
 
     return properties
-        .map((property) => {
-            const totalRevenue =
-                property.agreement?.payments.reduce(
-                    (sum, payment) => sum + payment.amount.toNumber(),
-                    0
-                ) || 0;
-
-            return {
-                id: property.id,
-                name: property.name,
-                isOccupied: !!property.agreement,
-                totalRevenue,
-                monthlyRent: property.rentPerMonth.toNumber(),
-            };
-        })
+        .map((property) => ({
+            id: property.id,
+            name: property.name,
+            isOccupied: !!property.agreement,
+            totalRevenue: 0, // TODO: Implement when payments are integrated
+            monthlyRent: property.rentPerMonth.toNumber(),
+        }))
         .sort((a, b) => b.totalRevenue - a.totalRevenue);
+}
+
+export async function getPaymentStatusBreakdown(
+    ownerId: string
+): Promise<PaymentStatusData[]> {
+    const payments = await prisma.payment.findMany({
+        where: {
+            agreement: {
+                ownerId,
+            },
+        },
+        select: {
+            status: true,
+            amount: true,
+        },
+    });
+
+    const statusCounts = payments.reduce(
+        (acc, payment) => {
+            const status = payment.status;
+            const amount = payment.amount.toNumber();
+
+            if (!acc[status]) {
+                acc[status] = { count: 0, amount: 0 };
+            }
+
+            acc[status].count += 1;
+            acc[status].amount += amount;
+
+            return acc;
+        },
+        {} as Record<string, { count: number; amount: number }>
+    );
+
+    const statusColors: Record<string, string> = {
+        pending: "hsl(var(--chart-4))",
+        processing: "hsl(var(--chart-2))",
+        completed: "hsl(var(--chart-1))",
+        failed: "hsl(var(--destructive))",
+        cancelled: "hsl(var(--muted))",
+        refunded: "hsl(var(--muted-foreground))",
+    };
+
+    return Object.entries(statusCounts).map(([status, data]) => ({
+        status: status
+            .replace("_", " ")
+            .replace(/\b\w/g, (l) => l.toUpperCase()),
+        count: data.count,
+        amount: data.amount,
+        color: statusColors[status] || "hsl(var(--muted))",
+    }));
 }

@@ -1,50 +1,97 @@
-import { requireTenant } from "@/lib/auth-utils";
+"use client";
+
+import { AlertCircle, CreditCard } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from "@/components/ui/card";
 import { getTenantPayments } from "@/features/payments/actions/create-checkout";
 import { PaymentHistory } from "@/features/payments/components/payment-history";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/hooks/use-toast";
 
-export default async function TenantPaymentsPage() {
-	const session = await requireTenant();
-	const payments = await getTenantPayments(session.user.id);
+interface Payment {
+    id: string;
+    type: string;
+    status: string;
+    amount: number;
+    currency: string;
+    dueDate: string;
+    paidAt?: string;
+    description?: string;
+    agreementId: string;
+    method: string;
+    notes?: string;
+    createdAt: string;
+    updatedAt: string;
+}
 
-	const pendingPayments = payments.filter((p) => p.status === "pending");
-	const completedPayments = payments.filter((p) => p.status === "completed");
-	const allPayments = payments;
+interface PaymentWithAgreement extends Payment {
+    agreement: {
+        room: {
+            id: string;
+            name: string;
+            location: string;
+        };
+    };
+}
 
-	return (
-		<div className="space-y-6">
-			<div>
-				<h1 className="text-3xl font-bold tracking-tight">Payments</h1>
-				<p className="text-muted-foreground">
-					Manage your rent payments and view history
-				</p>
-			</div>
+export default function PaymentsPage() {
+    const [payments, setPayments] = useState<PaymentWithAgreement[]>([]);
+    const [loading, setLoading] = useState(true);
+    const { toast } = useToast();
 
-			<Tabs defaultValue="all" className="space-y-4">
-				<TabsList>
-					<TabsTrigger value="all">
-						All Payments ({allPayments.length})
-					</TabsTrigger>
-					<TabsTrigger value="pending">
-						Pending ({pendingPayments.length})
-					</TabsTrigger>
-					<TabsTrigger value="completed">
-						Completed ({completedPayments.length})
-					</TabsTrigger>
-				</TabsList>
+    const loadPayments = useCallback(async () => {
+        try {
+            const response = await fetch("/api/tenant/payments");
+            if (!response.ok) {
+                throw new Error("Failed to load payments");
+            }
+            const data = await response.json();
+            setPayments(data.payments || []);
+        } catch (error) {
+            console.error("Error loading payments:", error);
+            toast({
+                title: "Error",
+                description: "Failed to load payments. Please try again.",
+                variant: "error",
+            });
+        } finally {
+            setLoading(false);
+        }
+    }, [toast]);
 
-				<TabsContent value="all">
-					<PaymentHistory payments={allPayments} />
-				</TabsContent>
+    useEffect(() => {
+        loadPayments();
+    }, [loadPayments]);
 
-				<TabsContent value="pending">
-					<PaymentHistory payments={pendingPayments} />
-				</TabsContent>
+    if (loading) {
+        return (
+            <div className="container mx-auto py-8">
+                <div className="flex items-center justify-center h-64">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+                </div>
+            </div>
+        );
+    }
 
-				<TabsContent value="completed">
-					<PaymentHistory payments={completedPayments} showActions={false} />
-				</TabsContent>
-			</Tabs>
-		</div>
-	);
+    return (
+        <div className="container mx-auto py-8 space-y-6">
+            <div className="flex items-center justify-between">
+                <div>
+                    <h1 className="text-3xl font-bold tracking-tight">
+                        Payments
+                    </h1>
+                    <p className="text-muted-foreground">
+                        Manage your rent payments and view payment history
+                    </p>
+                </div>
+            </div>
+
+            <PaymentHistory payments={payments} />
+        </div>
+    );
 }

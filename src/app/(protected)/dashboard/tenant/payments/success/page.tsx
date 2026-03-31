@@ -1,122 +1,178 @@
-import Link from "next/link";
-import { redirect } from "next/navigation";
-import { format } from "date-fns";
-import { CheckCircle, Home, Receipt } from "lucide-react";
-import { requireTenant } from "@/lib/auth-utils";
-import { getPayment } from "@/features/payments/actions/create-checkout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+"use client";
+
+import { CheckCircle, Download, Home, Receipt } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
-import { Badge } from "@/components/ui/badge";
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from "@/components/ui/card";
+import { getPayment } from "@/features/payments/actions/create-checkout";
+import { formatCurrency } from "@/lib/polar";
 
-export default async function PaymentSuccessPage({
-	searchParams,
-}: {
-	searchParams: { payment_id?: string };
-}) {
-	const session = await requireTenant();
+interface PaymentDetails {
+    id: string;
+    type: string;
+    status: string;
+    amount: number;
+    currency: string;
+    dueDate: string;
+    paidAt?: string;
+    description?: string;
+    agreement: {
+        room: {
+            name: string;
+            location: string;
+        };
+        tenant: {
+            name: string;
+            email: string;
+        };
+    };
+}
 
-	if (!searchParams.payment_id) {
-		redirect("/dashboard/tenant/payments");
-	}
+export default function SuccessPage() {
+    const router = useRouter();
+    const searchParams = useSearchParams();
+    const paymentId = searchParams.get("payment_id");
+    const [payment, setPayment] = useState<PaymentDetails | null>(null);
+    const [loading, setLoading] = useState(true);
 
-	const payment = await getPayment(searchParams.payment_id);
+    const loadPaymentDetails = useCallback(async () => {
+        try {
+            const response = await fetch(`/api/payments/${paymentId}`);
+            if (response.ok) {
+                const data = await response.json();
+                setPayment(data.payment);
+            }
+        } catch (error) {
+            console.error("Error loading payment details:", error);
+        } finally {
+            setLoading(false);
+        }
+    }, [paymentId]);
 
-	if (!payment) {
-		redirect("/dashboard/tenant/payments");
-	}
+    useEffect(() => {
+        if (paymentId) {
+            loadPaymentDetails();
+        }
+    }, [paymentId, loadPaymentDetails]);
 
-	if (payment.agreement.tenantId !== session.user.id) {
-		redirect("/dashboard/tenant/payments");
-	}
+    if (loading) {
+        return (
+            <div className="container mx-auto py-8 flex items-center justify-center min-h-[60vh]">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+            </div>
+        );
+    }
 
-	const formatType = (type: string) => {
-		return type.replace("_", " ").replace(/\b\w/g, (l) => l.toUpperCase());
-	};
+    if (!payment) {
+        return (
+            <div className="container mx-auto py-8">
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Payment Not Found</CardTitle>
+                        <CardDescription>
+                            Unable to find payment details. Please contact
+                            support.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <Button
+                            onClick={() =>
+                                router.push("/dashboard/tenant/payments")
+                            }
+                        >
+                            Back to Payments
+                        </Button>
+                    </CardContent>
+                </Card>
+            </div>
+        );
+    }
 
-	return (
-		<div className="container max-w-2xl py-8">
-			<Card>
-				<CardHeader>
-					<div className="flex flex-col items-center text-center space-y-4">
-						<div className="rounded-full bg-green-100 dark:bg-green-900/20 p-3">
-							<CheckCircle className="h-12 w-12 text-green-600 dark:text-green-400" />
-						</div>
-						<div>
-							<CardTitle className="text-2xl">Payment Successful!</CardTitle>
-							<CardDescription className="mt-2">
-								Your payment has been processed successfully
-							</CardDescription>
-						</div>
-					</div>
-				</CardHeader>
-				<CardContent className="space-y-6">
-					<Separator />
+    return (
+        <div className="container mx-auto py-8 max-w-2xl">
+            <Card>
+                <CardHeader className="text-center">
+                    <div className="mx-auto w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mb-4">
+                        <CheckCircle className="h-8 w-8 text-green-600" />
+                    </div>
+                    <CardTitle className="text-2xl text-green-600">
+                        Payment Successful!
+                    </CardTitle>
+                    <CardDescription>
+                        Your payment has been processed successfully. Thank you!
+                    </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                    {/* Payment Details */}
+                    <div className="bg-gray-50 rounded-lg p-4 space-y-3">
+                        <div className="flex justify-between">
+                            <span className="font-medium">Payment Type:</span>
+                            <span className="capitalize">
+                                {payment.type.replace("_", " ")}
+                            </span>
+                        </div>
+                        <div className="flex justify-between">
+                            <span className="font-medium">Amount:</span>
+                            <span className="font-semibold">
+                                {formatCurrency(payment.amount)}
+                            </span>
+                        </div>
+                        <div className="flex justify-between">
+                            <span className="font-medium">Payment Date:</span>
+                            <span>
+                                {new Date(payment.paidAt!).toLocaleDateString()}
+                            </span>
+                        </div>
+                        <div className="flex justify-between">
+                            <span className="font-medium">Status:</span>
+                            <span className="text-green-600 font-medium">
+                                Completed
+                            </span>
+                        </div>
+                        <div className="pt-2 border-t">
+                            <p className="text-sm text-gray-600">
+                                {payment.description ||
+                                    `${payment.type} for ${payment.agreement.room.name}`}
+                            </p>
+                            <p className="text-sm text-gray-500">
+                                {payment.agreement.room.location}
+                            </p>
+                        </div>
+                    </div>
 
-					<div className="space-y-4">
-						<div className="flex items-center justify-between">
-							<span className="text-sm text-muted-foreground">Property</span>
-							<span className="font-medium">{payment.agreement.room.name}</span>
-						</div>
+                    {/* Action Buttons */}
+                    <div className="flex flex-col sm:flex-row gap-3">
+                        <Button
+                            onClick={() =>
+                                router.push("/dashboard/tenant/payments")
+                            }
+                        >
+                            <Home className="w-4 h-4 mr-2" />
+                            View All Payments
+                        </Button>
+                        <Button variant="outline">
+                            <Download className="w-4 h-4 mr-2" />
+                            Download Receipt
+                        </Button>
+                    </div>
 
-						<div className="flex items-center justify-between">
-							<span className="text-sm text-muted-foreground">Location</span>
-							<span className="font-medium text-right">
-								{payment.agreement.room.location}
-							</span>
-						</div>
-
-						<Separator />
-
-						<div className="flex items-center justify-between">
-							<span className="text-sm text-muted-foreground">Payment Type</span>
-							<span className="font-medium">{formatType(payment.type)}</span>
-						</div>
-
-						<div className="flex items-center justify-between">
-							<span className="text-sm text-muted-foreground">Amount Paid</span>
-							<span className="text-2xl font-bold">
-								₹{payment.amount.toLocaleString()}
-							</span>
-						</div>
-
-						{payment.paidAt && (
-							<div className="flex items-center justify-between">
-								<span className="text-sm text-muted-foreground">Payment Date</span>
-								<span className="font-medium">
-									{format(new Date(payment.paidAt), "PPP")}
-								</span>
-							</div>
-						)}
-
-						<div className="flex items-center justify-between">
-							<span className="text-sm text-muted-foreground">Status</span>
-							<Badge variant="default">Completed</Badge>
-						</div>
-					</div>
-
-					<Separator />
-
-					<div className="flex flex-col sm:flex-row gap-3">
-						<Button asChild className="flex-1">
-							<Link href="/dashboard/tenant/rental">
-								<Home className="mr-2 h-4 w-4" />
-								View Rental Details
-							</Link>
-						</Button>
-						<Button variant="outline" asChild className="flex-1">
-							<Link href="/dashboard/tenant/payments">
-								<Receipt className="mr-2 h-4 w-4" />
-								Payment History
-							</Link>
-						</Button>
-					</div>
-
-					<div className="text-center text-sm text-muted-foreground">
-						A receipt has been sent to {payment.agreement.tenant.email}
-					</div>
-				</CardContent>
-			</Card>
-		</div>
-	);
+                    {/* Additional Info */}
+                    <div className="text-center text-sm text-gray-500">
+                        <p>
+                            A confirmation email has been sent to{" "}
+                            {payment.agreement.tenant.email}
+                        </p>
+                        <p>Please keep this receipt for your records.</p>
+                    </div>
+                </CardContent>
+            </Card>
+        </div>
+    );
 }
